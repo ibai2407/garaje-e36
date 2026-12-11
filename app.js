@@ -1,0 +1,277 @@
+'use strict';
+const KEY = 'garaje-e36-v1';
+const $ = s => document.querySelector(s);
+const uid = () => Math.random().toString(36).slice(2, 10);
+const fmt = n => Number(n).toLocaleString('es-ES');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const fdate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('es-ES', {day:'numeric', month:'short', year:'numeric'}) : '—';
+
+// Plan orientativo para BMW 316i E36 (motor M43B16, cadena de distribución). Edítalo a tu gusto.
+const DEFAULTS = [
+  ['Aceite de motor y filtro', 10000, 12, 'Sintético 10W-40 o 5W-40. Revisa el nivel con frecuencia.'],
+  ['Filtro de aire', 30000, 24, ''],
+  ['Filtro de combustible', 40000, 36, ''],
+  ['Bujías', 40000, 48, 'Revisa electrodos y usa la referencia correcta del M43.'],
+  ['Filtro de habitáculo', 15000, 12, ''],
+  ['Correa de accesorios', 60000, 60, 'Cámbiala si ves grietas o chirría.'],
+  ['Líquido de frenos', null, 24, 'Cada 2 años aunque no hagas km.'],
+  ['Refrigerante', 60000, 36, ''],
+  ['Aceite de caja de cambios', 60000, 60, ''],
+  ['Pastillas de freno (revisión)', 30000, 12, 'Mide el grosor delante y detrás.'],
+  ['Discos de freno (revisión)', 60000, 24, ''],
+  ['Neumáticos: rotación y presión', 10000, 12, ''],
+  ['Junta de tapa de balancines', 50000, 24, 'Fuga de aceite habitual en el M43. Revisa si hay humedad.'],
+  ['Bomba de agua y termostato', 100000, 60, ''],
+  ['Cadena de distribución (inspección)', 100000, null, 'El M43 lleva cadena, no correa. Atento a ruidos en frío.'],
+  ['Batería', null, 60, ''],
+  ['ITV / revisión técnica', null, 12, '']
+];
+
+function fresh() {
+  return {
+    car: {name: 'BMW 316i E36 (1997)', km: 0},
+    items: DEFAULTS.map(d => ({id: uid(), name: d[0], km: d[1], months: d[2], note: d[3], lastKm: null, lastDate: null})),
+    history: [], todos: [], notified: ''
+  };
+}
+function load() {
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.items && s.car) return s; } catch (e) {}
+  return fresh();
+}
+let S = load();
+let tab = 'home';
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('No se pudo guardar en este navegador'); }
+}
+
+// ---------- Estado de cada pieza ----------
+function status(it) {
+  if (it.lastKm == null && !it.lastDate) return {lv: 'unk', rank: 2, rem: Infinity, txt: 'Sin registrar', pct: 0, det: 'Registra cuándo la hiciste por última vez'};
+  let remKm = null, remDays = null, pcts = [];
+  if (it.km && it.lastKm != null) { remKm = it.lastKm + it.km - S.car.km; pcts.push((it.km - remKm) / it.km); }
+  if (it.months && it.lastDate) {
+    const d = new Date(it.lastDate + 'T00:00:00'); d.setMonth(d.getMonth() + it.months);
+    const t = new Date(today() + 'T00:00:00');
+    remDays = Math.round((d - t) / 864e5);
+    pcts.push(1 - remDays / (it.months * 30.4));
+  }
+  if (remKm == null && remDays == null) return {lv: 'unk', rank: 2, rem: Infinity, txt: 'Sin datos', pct: 0, det: 'Faltan km o fecha del último cambio'};
+  const over = (remKm != null && remKm < 0) || (remDays != null && remDays < 0);
+  const soon = (remKm != null && remKm <= 1000) || (remDays != null && remDays <= 30);
+  const lv = over ? 'over' : soon ? 'soon' : 'ok';
+  const parts = [];
+  if (remKm != null) parts.push(remKm < 0 ? `Pasado ${fmt(-remKm)} km` : `Faltan ${fmt(remKm)} km`);
+  if (remDays != null) parts.push(remDays < 0 ? `${-remDays} días de retraso` : `${remDays} días`);
+  const txt = over ? 'Vencido' : soon ? 'Pronto' : 'Al día';
+  return {lv, rank: over ? 0 : soon ? 1 : 3, rem: remKm ?? remDays * 1000, txt, pct: Math.max(0, Math.min(1, Math.max(...pcts))), det: parts.join(' · ')};
+}
+const sorted = () => S.items.map(i => ({i, s: status(i)})).sort((a, b) => a.s.rank - b.s.rank || a.s.rem - b.s.rem);
+
+// ---------- Utilidades UI ----------
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200); }
+function sheet(html) { $('#sheet').innerHTML = html; $('#veil').hidden = false; }
+function closeSheet() { $('#veil').hidden = true; }
+const val = id => $('#' + id).value;
+
+function itemCard({i, s}, actions = true) {
+  const km = i.km ? `cada ${fmt(i.km)} km` : '', mo = i.months ? `cada ${i.months} meses` : '';
+  const last = (i.lastKm != null || i.lastDate) ? `Último: ${i.lastKm != null ? fmt(i.lastKm) + ' km' : ''}${i.lastKm != null && i.lastDate ? ' · ' : ''}${i.lastDate ? fdate(i.lastDate) : ''}` : '';
+  return `<div class="card ${s.lv}">
+    <div class="row sp"><span class="name">${esc(i.name)}</span><span class="badge">${s.txt}</span></div>
+    <div class="bar"><i style="width:${Math.round(s.pct * 100)}%"></i></div>
+    <div>${esc(s.det)}</div>
+    <div class="mut">${[km, mo].filter(Boolean).join(' o ')}${last ? '<br>' + last : ''}</div>
+    ${i.note ? `<div class="note">${esc(i.note)}</div>` : ''}
+    ${actions ? `<div class="acts"><button class="btn sm" data-act="done" data-id="${i.id}">Marcar hecho</button><button class="btn sm sec" data-act="edit" data-id="${i.id}">Editar</button></div>` : ''}
+  </div>`;
+}
+
+// ---------- Vistas ----------
+function render() {
+  $('#carName').textContent = S.car.name;
+  $('#odoVal').textContent = fmt(S.car.km);
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('#view').innerHTML = {home, plan, todo, log, set}[tab]();
+}
+
+function home() {
+  const all = sorted();
+  const over = all.filter(x => x.s.lv === 'over'), soon = all.filter(x => x.s.lv === 'soon'), unk = all.filter(x => x.s.lv === 'unk');
+  const open = S.todos.filter(t => !t.done);
+  let h = '';
+  if (over.length) h += `<div class="alert"><b>${over.length} ${over.length === 1 ? 'pieza vencida' : 'piezas vencidas'}.</b> Toca revisarlas cuanto antes.</div>`;
+  else if (soon.length) h += `<div class="alert w"><b>${soon.length} ${soon.length === 1 ? 'pieza próxima' : 'piezas próximas'}</b> a su revisión.</div>`;
+  else if (!unk.length) h += `<div class="alert g"><b>Todo al día.</b> Buen trabajo con el E36.</div>`;
+  if (unk.length) h += `<div class="alert w">${unk.length} piezas sin registrar. Marca las que ya hiciste en <b>Piezas</b> para activar sus avisos.</div>`;
+  if (!S.car.km) h += `<div class="alert w">Pulsa el contador de arriba e indica los km actuales del coche.</div>`;
+  const due = [...over, ...soon];
+  h += `<h2>Requiere atención</h2>` + (due.length ? due.map(x => itemCard(x)).join('') : '<div class="empty">Nada urgente ahora mismo.</div>');
+  h += `<h2>Pendientes abiertos</h2>` + (open.length ? open.slice(0, 4).map(t => `<div class="card p-${t.prio}"><span>${esc(t.text)}</span></div>`).join('') + (open.length > 4 ? `<div class="mut">y ${open.length - 4} más en Pendientes</div>` : '') : '<div class="empty">Sin pendientes.</div>');
+  return h;
+}
+
+function plan() {
+  return `<div class="row sp"><h2>Piezas y plan</h2><button class="btn sm" data-act="newitem">+ Nueva</button></div>` + sorted().map(x => itemCard(x)).join('');
+}
+
+function todo() {
+  const list = [...S.todos].sort((a, b) => a.done - b.done || ['alta', 'media', 'baja'].indexOf(a.prio) - ['alta', 'media', 'baja'].indexOf(b.prio));
+  return `<h2>Pendientes</h2>
+  <div class="card" style="border-color:var(--blue)">
+    <input id="tText" placeholder="Ej: cambiar rótula delantera izquierda" maxlength="120">
+    <div class="row" style="margin-top:8px"><select id="tPrio"><option value="alta">Prioridad alta</option><option value="media" selected>Prioridad media</option><option value="baja">Prioridad baja</option></select>
+    <button class="btn" data-act="addtodo">Añadir</button></div>
+  </div>` + (list.length ? list.map(t => `<div class="card p-${t.prio}"><div class="todo ${t.done ? 'done' : ''}">
+    <input type="checkbox" data-act="toggle" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Hecho">
+    <div class="t">${esc(t.text)}<div class="mut">Prioridad ${t.prio}</div></div>
+    <button class="x" data-act="deltodo" data-id="${t.id}" aria-label="Borrar">✕</button></div></div>`).join('') : '<div class="empty">Sin pendientes. Apunta aquí lo que quieras arreglar o revisar.</div>');
+}
+
+function log() {
+  const h = [...S.history].sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.km - a.km);
+  const total = h.reduce((n, x) => n + (Number(x.cost) || 0), 0);
+  return `<div class="row sp"><h2>Historial</h2><button class="btn sm" data-act="newrec">+ Registro</button></div>
+  ${h.length ? `<div class="mut" style="margin-bottom:10px">${h.length} registros · gastado en total: <b>${fmt(total)} €</b></div>` : ''}` +
+  (h.length ? h.map(x => `<div class="card ok"><div class="row sp"><span class="name">${esc(x.name)}</span><button class="x" data-act="delrec" data-id="${x.id}" aria-label="Borrar">✕</button></div>
+    <div class="mut">${fdate(x.date)} · ${fmt(x.km)} km${x.cost ? ' · ' + fmt(x.cost) + ' €' : ''}</div>${x.note ? `<div class="note">${esc(x.note)}</div>` : ''}</div>`).join('')
+  : '<div class="empty">Aún no hay registros. Cada vez que marques una pieza como hecha, quedará aquí.</div>');
+}
+
+function set() {
+  const perm = 'Notification' in window ? Notification.permission : 'none';
+  return `<h2>Mi coche</h2>
+  <label>Nombre</label><input id="cName" value="${esc(S.car.name)}">
+  <label>Kilometraje actual</label><input id="cKm" type="number" inputmode="numeric" value="${S.car.km}">
+  <div class="acts"><button class="btn" data-act="savecar">Guardar</button></div>
+  <h3>Avisos</h3>
+  <div class="note" style="margin-top:0">Los avisos aparecen al abrir la app. Si activas las notificaciones, también te avisará al abrirla (una vez al día) cuando haya algo vencido o próximo.</div>
+  <div class="acts"><button class="btn sec" data-act="notif" ${perm === 'granted' || perm === 'none' ? 'disabled' : ''}>${perm === 'granted' ? 'Notificaciones activadas' : perm === 'denied' ? 'Bloqueadas en el navegador' : perm === 'none' ? 'No disponibles aquí' : 'Activar notificaciones'}</button></div>
+  <h3>Copia de seguridad</h3>
+  <div class="note" style="margin-top:0">Tus datos se guardan solo en este móvil. Descarga una copia de vez en cuando.</div>
+  <div class="acts"><button class="btn sec" data-act="export">Exportar</button><button class="btn sec" data-act="import">Importar</button></div>
+  <h3>Zona peligrosa</h3>
+  <button class="btn dng" data-act="reset">Borrar todo y empezar de cero</button>`;
+}
+
+// ---------- Formularios ----------
+function doneSheet(id) {
+  const it = S.items.find(i => i.id === id);
+  sheet(`<h2>${esc(it.name)}</h2><div class="mut">Indica cuándo la hiciste</div>
+  <div class="two"><div><label>Kilómetros</label><input id="fKm" type="number" inputmode="numeric" value="${S.car.km || ''}"></div>
+  <div><label>Fecha</label><input id="fDate" type="date" value="${today()}"></div></div>
+  <label>Coste (€, opcional)</label><input id="fCost" type="number" inputmode="decimal" step="0.01">
+  <label>Notas (marca, referencia, taller…)</label><textarea id="fNote"></textarea>
+  <div class="acts"><button class="btn" data-act="savedone" data-id="${id}">Guardar</button><button class="btn sec" data-act="close">Cancelar</button></div>`);
+}
+function recSheet() {
+  sheet(`<h2>Nuevo registro</h2>
+  <label>Pieza del plan (opcional)</label><select id="fItem"><option value="">Otro trabajo</option>${S.items.map(i => `<option value="${i.id}">${esc(i.name)}</option>`).join('')}</select>
+  <label>Descripción (si es otro trabajo)</label><input id="fName" maxlength="80">
+  <div class="two"><div><label>Kilómetros</label><input id="fKm" type="number" inputmode="numeric" value="${S.car.km || ''}"></div>
+  <div><label>Fecha</label><input id="fDate" type="date" value="${today()}"></div></div>
+  <label>Coste (€, opcional)</label><input id="fCost" type="number" inputmode="decimal" step="0.01">
+  <label>Notas</label><textarea id="fNote"></textarea>
+  <div class="acts"><button class="btn" data-act="saverec">Guardar</button><button class="btn sec" data-act="close">Cancelar</button></div>`);
+}
+function itemSheet(id) {
+  const it = S.items.find(i => i.id === id) || {name: '', km: '', months: '', note: ''};
+  sheet(`<h2>${id ? 'Editar pieza' : 'Nueva pieza'}</h2>
+  <label>Nombre</label><input id="iName" value="${esc(it.name)}" maxlength="80">
+  <div class="two"><div><label>Cada (km)</label><input id="iKm" type="number" inputmode="numeric" value="${it.km || ''}"></div>
+  <div><label>Cada (meses)</label><input id="iMo" type="number" inputmode="numeric" value="${it.months || ''}"></div></div>
+  <div class="two"><div><label>Último cambio (km)</label><input id="iLKm" type="number" inputmode="numeric" value="${it.lastKm ?? ''}"></div>
+  <div><label>Última fecha</label><input id="iLDate" type="date" value="${it.lastDate || ''}"></div></div>
+  <label>Notas</label><textarea id="iNote">${esc(it.note)}</textarea>
+  <div class="acts"><button class="btn" data-act="saveitem" data-id="${id || ''}">Guardar</button><button class="btn sec" data-act="close">Cancelar</button>${id ? `<button class="btn dng" data-act="delitem" data-id="${id}">Eliminar</button>` : ''}</div>`);
+}
+function kmSheet() {
+  sheet(`<h2>Kilometraje actual</h2><label>Lo que marca el cuentakilómetros</label>
+  <input id="fKm" type="number" inputmode="numeric" value="${S.car.km || ''}">
+  <div class="acts"><button class="btn" data-act="savekm">Actualizar</button><button class="btn sec" data-act="close">Cancelar</button></div>`);
+  setTimeout(() => $('#fKm').focus(), 50);
+}
+
+// ---------- Acciones ----------
+const num = v => v === '' || v == null ? null : Math.max(0, Number(v));
+function setKm(k) { if (k != null && !isNaN(k)) S.car.km = k; }
+
+const actions = {
+  close: closeSheet,
+  done: id => doneSheet(id),
+  edit: id => itemSheet(id),
+  newitem: () => itemSheet(''),
+  newrec: recSheet,
+  savedone(id) {
+    const it = S.items.find(i => i.id === id), km = num(val('fKm')), date = val('fDate') || today();
+    if (km == null) return toast('Indica los kilómetros');
+    it.lastKm = km; it.lastDate = date; setKm(Math.max(km, S.car.km));
+    S.history.push({id: uid(), itemId: id, name: it.name, km, date, cost: num(val('fCost')), note: val('fNote').trim()});
+    save(); closeSheet(); render(); toast('Registrado: ' + it.name);
+  },
+  saverec() {
+    const sel = S.items.find(i => i.id === val('fItem')), name = sel ? sel.name : val('fName').trim(), km = num(val('fKm')), date = val('fDate') || today();
+    if (!name) return toast('Elige una pieza o escribe una descripción');
+    if (km == null) return toast('Indica los kilómetros');
+    if (sel) { sel.lastKm = km; sel.lastDate = date; }
+    setKm(Math.max(km, S.car.km));
+    S.history.push({id: uid(), itemId: sel ? sel.id : null, name, km, date, cost: num(val('fCost')), note: val('fNote').trim()});
+    save(); closeSheet(); render(); toast('Registro guardado');
+  },
+  saveitem(id) {
+    const name = val('iName').trim(); if (!name) return toast('Escribe un nombre');
+    const km = num(val('iKm')) || null, months = num(val('iMo')) || null;
+    if (!km && !months) return toast('Indica un intervalo en km o meses');
+    const d = {name, km, months, lastKm: num(val('iLKm')), lastDate: val('iLDate') || null, note: val('iNote').trim()};
+    if (id) Object.assign(S.items.find(i => i.id === id), d); else S.items.push({id: uid(), ...d});
+    save(); closeSheet(); render(); toast('Pieza guardada');
+  },
+  delitem(id) { if (confirm('¿Eliminar esta pieza del plan?')) { S.items = S.items.filter(i => i.id !== id); save(); closeSheet(); render(); } },
+  delrec(id) { if (confirm('¿Borrar este registro? No cambia el estado de la pieza.')) { S.history = S.history.filter(h => h.id !== id); save(); render(); } },
+  addtodo() {
+    const t = val('tText').trim(); if (!t) return toast('Escribe qué hay pendiente');
+    S.todos.push({id: uid(), text: t, prio: val('tPrio'), done: false}); save(); render();
+  },
+  toggle(id) { const t = S.todos.find(x => x.id === id); t.done = !t.done; save(); render(); },
+  deltodo(id) { S.todos = S.todos.filter(t => t.id !== id); save(); render(); },
+  savekm() { const k = num(val('fKm')); if (k == null) return toast('Indica los km'); setKm(k); save(); closeSheet(); render(); notify(); toast('Kilometraje actualizado'); },
+  savecar() { S.car.name = val('cName').trim() || 'Mi BMW E36'; setKm(num(val('cKm'))); save(); render(); notify(); toast('Guardado'); },
+  export() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], {type: 'application/json'}));
+    a.download = `garaje-e36-${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  },
+  import() { $('#file').click(); },
+  reset() { if (confirm('Se borrarán todos tus datos de este móvil. ¿Continuar?')) { S = fresh(); save(); render(); toast('Datos reiniciados'); } },
+  notif() { Notification.requestPermission().then(() => { render(); notify(); }); }
+};
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (t && !(t.type === 'checkbox')) { actions[t.dataset.act](t.dataset.id); return; }
+  const tb = e.target.closest('#tabs button'); if (tb) { tab = tb.dataset.tab; render(); scrollTo(0, 0); return; }
+  if (e.target.closest('#odoBtn')) kmSheet();
+  if (e.target.id === 'veil') closeSheet();
+});
+document.addEventListener('change', e => { if (e.target.dataset.act === 'toggle') actions.toggle(e.target.dataset.id); });
+$('#file').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try { const d = JSON.parse(r.result); if (!d.items || !d.car) throw 0; if (confirm('Esto reemplaza tus datos actuales. ¿Continuar?')) { S = d; save(); render(); toast('Copia importada'); } }
+    catch (err) { toast('Archivo no válido'); }
+  };
+  r.readAsText(f); e.target.value = '';
+});
+
+// ---------- Notificaciones (al abrir la app) ----------
+function notify() {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || S.notified === today()) return;
+    const hot = sorted().filter(x => x.s.rank < 2); if (!hot.length) return;
+    S.notified = today(); save();
+    new Notification('Garaje E36', {body: hot.slice(0, 4).map(x => `${x.i.name}: ${x.s.txt.toLowerCase()}`).join('\n')});
+  } catch (e) {}
+}
+
+render();
+notify();
