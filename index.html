@@ -25,11 +25,12 @@
 <main id="view"></main>
 
 <nav class="tabs" id="tabs">
-  <button data-tab="home" class="on">Resumen</button>
-  <button data-tab="plan">Piezas</button>
-  <button data-tab="todo">Pendientes</button>
-  <button data-tab="log">Historial</button>
-  <button data-tab="set">Coche</button>
+  <button data-tab="home" class="on"><span>🚗</span>Coche</button>
+  <button data-tab="plan"><span>🔧</span>Piezas</button>
+  <button data-tab="chat"><span>🩺</span>Mecánico</button>
+  <button data-tab="todo"><span>📝</span>Pendientes</button>
+  <button data-tab="log"><span>📖</span>Historial</button>
+  <button data-tab="set"><span>⚙️</span>Ajustes</button>
 </nav>
 
 <div class="veil" id="veil" hidden>
@@ -38,6 +39,9 @@
 <div class="toast" id="toast" role="status"></div>
 <input type="file" id="file" accept="application/json" hidden>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="car3d.js"></script>
+<script src="chat.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
