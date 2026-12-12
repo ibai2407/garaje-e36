@@ -1,0 +1,10 @@
+name = "garaje-e36-mechanic"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = false
+preview_urls = false
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "8764231"
+simple = { limit = 6, period = 60 }

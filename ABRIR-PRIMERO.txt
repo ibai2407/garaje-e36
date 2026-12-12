@@ -1,0 +1,16 @@
+GARAJE E36  ·  2.2 Compact
+
+Para probarlo, abre dist/Garaje-E36.html en el navegador.
+Entra en Averías para buscar por síntoma, sistema, dificultad o urgencia.
+Toca la tarifa de 55 €/h para ajustarla a tu taller y recalcular los costes estimados.
+En dist/Guia-averias-E36.pdf tienes la versión para imprimir con el índice en la página 2.
+La guía parte del 316i Compact M43B16 de 1997. Confirma los recambios por bastidor.
+Para conservar tus datos, exporta la copia de la versión anterior en Ajustes.
+Si al abrir el archivo nuevo no ves tus datos, impórtala desde Ajustes.
+
+Para instalarlo como web, consulta README.md. La carpeta ya contiene los recursos del sitio.
+El modelo inicial del Compact verde petróleo y las capturas están en la carpeta ejemplos.
+En Personalizar puedes seleccionar la carrocería, cambiar la altura, elegir llantas
+y tomar una muestra de pintura a partir de una foto tuya.
+
+El chat y las conexiones a servicios externos son opcionales y requieren configuración.

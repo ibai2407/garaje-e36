@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "Garaje E36",
+  "short_name": "Garaje E36",
+  "description": "Explora tu BMW en 3D y lleva al día su mantenimiento, facturas, gastos y repostajes.",
+  "lang": "es",
+  "scope": "./",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0c1016",
+  "theme_color": "#0c1016",
+  "icons": [
+    { "src": "./assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./assets/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

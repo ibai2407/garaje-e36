@@ -1,0 +1,21 @@
+name: Comprobar Garaje E36
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: git diff --exit-code service-worker.js js/icons.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Garaje-E36
+          path: dist/Garaje-E36.html
