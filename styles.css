@@ -103,3 +103,4 @@ textarea{min-height:70px;resize:vertical}
 .composer{position:sticky;bottom:calc(60px + var(--sab));display:flex;gap:8px;align-items:flex-end;background:var(--bg);padding:8px 0}
 .composer textarea{min-height:44px;max-height:120px;flex:1}
 .attach{display:flex;align-items:center;font-size:20px;cursor:pointer}
+.views{flex-wrap:wrap;right:8px}.views button{font-size:12px;padding:7px 10px}
