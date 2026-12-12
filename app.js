@@ -78,11 +78,11 @@ function itemCard({i, s}, actions = true) {
   const km = i.km ? `cada ${fmt(i.km)} km` : '', mo = i.months ? `cada ${i.months} meses` : '';
   const last = (i.lastKm != null || i.lastDate) ? `Último: ${i.lastKm != null ? fmt(i.lastKm) + ' km' : ''}${i.lastKm != null && i.lastDate ? ' · ' : ''}${i.lastDate ? fdate(i.lastDate) : ''}` : '';
   return `<div class="card ${s.lv}">
-    <div class="row sp"><span class="name">${esc(i.name)}</span><span class="badge">${s.txt}</span></div>
+    <div class="row sp"><span class="name">${(PARTS[i.name] || {}).e || '🔧'} ${esc(i.name)}</span><span class="badge">${s.txt}</span></div>
     <div class="bar"><i style="width:${Math.round(s.pct * 100)}%"></i></div>
     <div>${esc(s.det)}</div>
     <div class="mut">${[km, mo].filter(Boolean).join(' o ')}${last ? '<br>' + last : ''}</div>
-    ${i.note ? `<div class="note">${esc(i.note)}</div>` : ''}
+    ${(PARTS[i.name] || {}).why ? `<div class="note">💡 ${esc(PARTS[i.name].why)}</div>` : ''}${i.note ? `<div class="note">${esc(i.note)}</div>` : ''}
     ${actions ? `<div class="acts"><button class="btn sm" data-act="done" data-id="${i.id}">Marcar hecho</button><button class="btn sm sec" data-act="edit" data-id="${i.id}">Editar</button></div>` : ''}
   </div>`;
 }
@@ -92,23 +92,31 @@ function render() {
   $('#carName').textContent = S.car.name;
   $('#odoVal').textContent = fmt(S.car.km);
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  $('#view').innerHTML = {home, plan, todo, log, set}[tab]();
+  $('#view').innerHTML = {home, plan, todo, log, set, chat: chatView}[tab]();
+  if (tab === 'home') mount3d();
+  if (tab === 'chat') drawChat();
 }
 
 function home() {
-  const all = sorted();
-  const over = all.filter(x => x.s.lv === 'over'), soon = all.filter(x => x.s.lv === 'soon'), unk = all.filter(x => x.s.lv === 'unk');
-  const open = S.todos.filter(t => !t.done);
-  let h = '';
-  if (over.length) h += `<div class="alert"><b>${over.length} ${over.length === 1 ? 'pieza vencida' : 'piezas vencidas'}.</b> Toca revisarlas cuanto antes.</div>`;
-  else if (soon.length) h += `<div class="alert w"><b>${soon.length} ${soon.length === 1 ? 'pieza próxima' : 'piezas próximas'}</b> a su revisión.</div>`;
-  else if (!unk.length) h += `<div class="alert g"><b>Todo al día.</b> Buen trabajo con el E36.</div>`;
-  if (unk.length) h += `<div class="alert w">${unk.length} piezas sin registrar. Marca las que ya hiciste en <b>Piezas</b> para activar sus avisos.</div>`;
-  if (!S.car.km) h += `<div class="alert w">Pulsa el contador de arriba e indica los km actuales del coche.</div>`;
-  const due = [...over, ...soon];
-  h += `<h2>Requiere atención</h2>` + (due.length ? due.map(x => itemCard(x)).join('') : '<div class="empty">Nada urgente ahora mismo.</div>');
-  h += `<h2>Pendientes abiertos</h2>` + (open.length ? open.slice(0, 4).map(t => `<div class="card p-${t.prio}"><span>${esc(t.text)}</span></div>`).join('') + (open.length > 4 ? `<div class="mut">y ${open.length - 4} más en Pendientes</div>` : '') : '<div class="empty">Sin pendientes.</div>');
-  return h;
+  const all = sorted(), c = k => all.filter(x => x.s.lv === k).length;
+  const over = c('over'), soon = c('soon'), unk = c('unk');
+  let msg, cls = '';
+  if (!S.car.km) { msg = '👉 Primero: toca el contador de arriba y pon los km de tu coche'; cls = 'w'; }
+  else if (over) msg = `🔴 ${over} ${over > 1 ? 'cosas necesitan' : 'cosa necesita'} atención ya`;
+  else if (soon) { msg = `🟡 ${soon} para pronto`; cls = 'w'; }
+  else if (unk) { msg = `⚪ ${unk} piezas sin registrar: toca una en el coche y márcala`; cls = 'w'; }
+  else { msg = '🟢 Todo al día con tu E36'; cls = 'g'; }
+  if (!selected || !S.items.find(i => i.name === selected)) selected = all[0] ? all[0].i.name : null;
+  const guide = S.guide ? '' : `<div class="card guide"><b>Así funciona</b><ol><li>🔢 Toca el contador de arriba y pon tus km.</li><li>👆 Toca una pieza del coche: verás qué es y cuándo toca.</li><li>✅ Pulsa «Marcar hecho» al cambiarla. El color se actualiza solo.</li></ol><button class="btn sm" data-act="hideguide">Entendido</button></div>`;
+  const rows = all.filter(x => x.s.rank < 2).slice(0, 4).map(x => `<button class="card ${x.s.lv} prio" data-act="pick" data-id="${x.i.id}"><span>${(PARTS[x.i.name] || {}).e || '🔧'} <b>${esc(x.i.name)}</b><br><span class="mut">${esc(x.s.det)}</span></span><span class="badge">${x.s.txt}</span></button>`).join('');
+  const open = S.todos.filter(t => !t.done).length;
+  return `<div class="alert ${cls}"><b>${msg}</b></div>${guide}
+  <div class="stage"><div id="stage"></div><div class="hint">↔ Desliza para girar</div>
+  <div class="views"><button data-act="view" data-id="all">🚗 Coche</button><button data-act="view" data-id="motor">🔩 Motor</button><button data-act="view" data-id="wheels">🛞 Ruedas</button></div></div>
+  <div class="legend"><span><i style="background:#e5483f"></i>Vencido</span><span><i style="background:#f0b429"></i>Pronto</span><span><i style="background:#4cc38a"></i>Al día</span><span><i style="background:#6b7a99"></i>Sin registrar</span></div>
+  <div id="pinfo">${partInfoHtml(selected)}</div>
+  ${rows ? '<h3>Qué hacer ahora</h3>' + rows : ''}
+  ${open ? `<div class="mut" style="margin-top:8px">📝 Tienes ${open} ${open > 1 ? 'pendientes abiertos' : 'pendiente abierto'}.</div>` : ''}`;
 }
 
 function plan() {
@@ -197,7 +205,11 @@ const num = v => v === '' || v == null ? null : Math.max(0, Number(v));
 function setKm(k) { if (k != null && !isNaN(k)) S.car.km = k; }
 
 const actions = {
+  ...chatActions,
   close: closeSheet,
+  view: id => setView(id),
+  pick: id => pickItem(id),
+  hideguide() { S.guide = true; save(); render(); },
   done: id => doneSheet(id),
   edit: id => itemSheet(id),
   newitem: () => itemSheet(''),
