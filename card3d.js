@@ -111,4 +111,4 @@ function partInfoHtml(name) {
 function pickItem(id) {
   const it = S.items.find(i => i.id === id); if (!it) return;
   selected = it.name; render(); scrollTo(0, 0); focusPart(it.name);
-}
+} 
