@@ -1,112 +1,214 @@
 'use strict';
-// Piezas del plan con su posición en el modelo 3D (coche mirando hacia +x).
-// m = [forma, medidas, posición, rotación]  b=caja c=cilindro s=esfera t=aro
-const H = Math.PI / 2;
-const wheels = (x, z) => [x, .4, z];
-const PARTS = {
-  'Aceite de motor y filtro': {e: '🛢️', why: 'Lubrica y enfría el motor por dentro. Con aceite viejo se desgasta mucho más rápido.', m: [['b', [.9, .5, .6], [1.4, .55, 0]]]},
-  'Filtro de aire': {e: '💨', why: 'Deja pasar aire limpio al motor. Si está sucio, gasta más y rinde menos.', m: [['b', [.3, .2, .3], [1.75, .95, .45]]]},
-  'Filtro de combustible': {e: '⛽', why: 'Retiene la suciedad de la gasolina antes de llegar a los inyectores.', m: [['c', [.07, .5], [-.7, .3, .45], [0, 0, H]]]},
-  'Bujías': {e: '⚡', why: 'Encienden la mezcla en cada cilindro. Desgastadas: tirones y más consumo.', m: [1.1, 1.25, 1.4, 1.55].map(x => ['c', [.04, .2], [x, .98, 0]])},
-  'Filtro de habitáculo': {e: '🌬️', why: 'Limpia el aire que respiras dentro del coche (polen, polvo).', m: [['b', [.3, .15, .5], [.55, .95, 0]]]},
-  'Correa de accesorios': {e: '➰', why: 'Mueve alternador, dirección y bomba de agua. Si se rompe, el coche se para.', m: [['t', [.22, .04], [2, .55, 0], [0, H, 0]]]},
-  'Líquido de frenos': {e: '🛑', why: 'Absorbe humedad con el tiempo y frena peor. Se cambia por fecha, no por km.', m: [['b', [.15, .15, .2], [.95, .9, -.35]]]},
-  'Refrigerante': {e: '🌡️', why: 'Evita que el motor se sobrecaliente y protege el radiador de la corrosión.', m: [['b', [.08, .5, 1.1], [2.12, .55, 0]]]},
-  'Aceite de caja de cambios': {e: '⚙️', why: 'Lubrica los engranajes de la caja. Hace que las marchas entren suaves.', m: [['b', [.8, .35, .35], [.4, .35, 0]]]},
-  'Pastillas de freno (revisión)': {e: '🔶', why: 'Es lo que roza para frenar. Mide el grosor: si queda poco, cámbialas ya.', m: [[1.35, .95], [1.35, -.95]].map(p => ['c', [.2, .05], wheels(...p), [H, 0, 0]])},
-  'Discos de freno (revisión)': {e: '💿', why: 'Disco sobre el que frenan las pastillas. Revisa que no estén rayados ni vibren.', m: [[-1.35, .95], [-1.35, -.95]].map(p => ['c', [.2, .05], wheels(...p), [H, 0, 0]])},
-  'Neumáticos: rotación y presión': {e: '🛞', why: 'Presión correcta = menos consumo y más agarre. Rotarlos alarga su vida.', m: [[1.35, .95], [1.35, -.95], [-1.35, .95], [-1.35, -.95]].map(p => ['t', [.3, .1], wheels(...p)])},
-  'Junta de tapa de balancines': {e: '💧', why: 'Sella la tapa del motor. En el M43 es típico que pierda aceite: mira si hay humedad.', m: [['b', [.8, .06, .5], [1.4, .84, 0]]]},
-  'Bomba de agua y termostato': {e: '🔄', why: 'Hacen circular el refrigerante y regulan la temperatura del motor.', m: [['s', [.14], [1.9, .7, -.3]]]},
-  'Cadena de distribución (inspección)': {e: '⛓️', why: 'Tu motor lleva cadena, no correa. Si suena a cascabel en frío, revísala.', m: [['b', [.6, .3, .06], [1.4, .55, .34]]]},
-  'Batería': {e: '🔋', why: 'Dura unos 5 años. Si arranca perezoso en frío, probablemente está cansada.', m: [['b', [.3, .25, .2], [1.9, .9, -.62]]]},
-  'ITV / revisión técnica': {e: '📋', why: 'Inspección obligatoria. Llévala al día para no arriesgar multa.', m: [['b', [.04, .15, .4], [2.23, .3, 0]]]}
+// ===== Modelo 3D propio (Canvas 2D): sin librerías, sin internet, sin WebGL =====
+const V = {
+  sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
 };
-const COL = {over: 0xe5483f, soon: 0xf0b429, ok: 0x4cc38a, unk: 0x6b7a99};
-const VIEWS = {all: {th: .6, ph: .42, r: 8, tx: 0, ty: .6, tz: 0}, motor: {th: .5, ph: .75, r: 3.6, tx: 1.5, ty: .65, tz: 0}, wheels: {th: 1.4, ph: .2, r: 5.5, tx: 0, ty: .4, tz: 0}};
-let selected = null, T = {};
+const GREEN = [24, 84, 62], GLASS = [26, 40, 52], DARK = [22, 26, 30], SILVER = [176, 182, 190], GREY = [98, 110, 128];
+const COL = {over: [229, 72, 63], soon: [240, 180, 41], ok: [76, 195, 138], unk: [120, 138, 170]};
+const AX = {x: [[0, 1, 0], [0, 0, 1], [1, 0, 0]], y: [[1, 0, 0], [0, 0, 1], [0, 1, 0]], z: [[1, 0, 0], [0, 1, 0], [0, 0, 1]]};
+let OPT = {}, OUT = [], ALL = [], selected = null, T = {};
+const mv = (c, d, k) => [c[0] + d[0] * k, c[1] + d[1] * k, c[2] + d[2] * k];
+const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
 
-function init3d() {
-  const sc = T.sc = new THREE.Scene();
-  T.cam = new THREE.PerspectiveCamera(40, 1, .1, 60);
-  const r = T.r = new THREE.WebGLRenderer({antialias: true, alpha: true});
-  r.setPixelRatio(Math.min(devicePixelRatio, 2));
-  sc.add(new THREE.HemisphereLight(0xffffff, 0x334055, .9));
-  const dl = new THREE.DirectionalLight(0xffffff, .8); dl.position.set(3, 6, 4); sc.add(dl);
-  sc.add(new THREE.GridHelper(12, 24, 0x3a4760, 0x2d3950));
-  // Carrocería translúcida (rayos X) para ver las piezas por dentro
-  const bm = new THREE.MeshStandardMaterial({color: 0x8fb3e8, transparent: true, opacity: .14, depthWrite: false});
-  const lm = new THREE.LineBasicMaterial({color: 0x8fb3e8, transparent: true, opacity: .55});
-  [[[4.4, .5, 1.7], [0, .6, 0]], [[2, .55, 1.5], [-.35, 1.1, 0]]].forEach(([s, p]) => {
-    const g = new THREE.BoxGeometry(...s), m = new THREE.Mesh(g, bm), l = new THREE.LineSegments(new THREE.EdgesGeometry(g), lm);
-    m.position.set(...p); l.position.set(...p); sc.add(m, l);
-  });
-  T.meshes = [];
-  for (const [name, P] of Object.entries(PARTS)) {
-    P.ms = P.m.map(([t, s, p, rot]) => {
-      const g = t === 'b' ? new THREE.BoxGeometry(...s) : t === 'c' ? new THREE.CylinderGeometry(s[0], s[0], s[1], 20) : t === 's' ? new THREE.SphereGeometry(s[0], 16, 12) : new THREE.TorusGeometry(s[0], s[1], 10, 28);
-      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({roughness: .5, emissiveIntensity: .25}));
-      m.position.set(...p); if (rot) m.rotation.set(...rot); m.userData.name = name; sc.add(m); T.meshes.push(m); return m;
-    });
+function add(v, c) {
+  if (v.length === 4) { // trocear caras grandes para que el orden de dibujo sea correcto
+    const l = [0, 1, 2, 3].map(i => Math.hypot(...V.sub(v[(i + 1) % 4], v[i])));
+    if (Math.max(...l) > .45) {
+      const i = l[0] + l[2] >= l[1] + l[3] ? 0 : 1, j = (i + 1) % 4, k = (i + 2) % 4, m = (i + 3) % 4, a = mid(v[i], v[j]), b = mid(v[k], v[m]);
+      add([v[i], a, b, v[m]], c); add([a, v[j], v[k], b], c); return;
+    }
   }
-  T.cur = {...VIEWS.all}; T.to = {...VIEWS.all}; T.auto = true;
-  const el = r.domElement; el.style.touchAction = 'pan-y';
+  let nx = 0, ny = 0, nz = 0, cx = 0, cy = 0, cz = 0; const n = v.length;
+  for (let i = 0; i < n; i++) {
+    const p = v[i], q = v[(i + 1) % n];
+    nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]);
+    cx += p[0]; cy += p[1]; cz += p[2];
+  }
+  OUT.push({v, c, n: V.norm([nx, ny, nz]), k: OPT.k || 'in', p: OPT.p, cx: cx / n, cy: cy / n, cz: cz / n});
+}
+const rect = (c, u, v, a, b) => [[-a, -b], [a, -b], [a, b], [-a, b]].map(([x, y]) => [c[0] + u[0] * x + v[0] * y, c[1] + u[1] * x + v[1] * y, c[2] + u[2] * x + v[2] * y]);
+const ring = (c, u, v, a, b, n) => Array.from({length: n}, (_, i) => { const t = i / n * 6.2832, x = Math.cos(t) * a, y = Math.sin(t) * b; return [c[0] + u[0] * x + v[0] * y, c[1] + u[1] * x + v[1] * y, c[2] + u[2] * x + v[2] * y]; });
+function loft(ra, rb, col) { const n = ra.length; for (let i = 0; i < n; i++) add([ra[i], ra[(i + 1) % n], rb[(i + 1) % n], rb[i]], col); add(ra, col); add(rb, col); }
+const box = (c, s, col = GREY) => { const [u, v] = AX.x; loft(rect([c[0] - s[0] / 2, c[1], c[2]], u, v, s[1] / 2, s[2] / 2), rect([c[0] + s[0] / 2, c[1], c[2]], u, v, s[1] / 2, s[2] / 2), col); };
+const cyl = (c, r, len, ax, col = GREY, n = 12, r2 = r) => { const [u, v, e] = AX[ax]; loft(ring(mv(c, e, -len / 2), u, v, r, r, n), ring(mv(c, e, len / 2), u, v, r2, r2, n), col); };
+function bar(a, b, t, col = GREY) { const d = V.norm(V.sub(b, a)), u = V.norm(V.cross(d, Math.abs(d[1]) > .9 ? [1, 0, 0] : [0, 1, 0])), v = V.cross(d, u); loft(rect(a, u, v, t, t), rect(b, u, v, t, t), col); }
+const sph = (c, r, col = GREY) => { const R = [[-r, .001], [-.6 * r, .85 * r], [.6 * r, .85 * r], [r, .001]].map(([y, a]) => ring(mv(c, [0, 1, 0], y), [1, 0, 0], [0, 0, 1], a, a, 8)); for (let i = 0; i < 3; i++) loft(R[i], R[i + 1], col); };
+function extrude(P, z0, z1, ef, cap) {
+  P.forEach((p, i) => { const q = P[(i + 1) % P.length], e = ef(i); if (e) { OPT.k = e[1]; add([[p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], [p[0], p[1], z1]], e[0]); } });
+  OPT.k = cap[1]; add(P.map(p => [p[0], p[1], z0]), cap[0]); add(P.map(p => [p[0], p[1], z1]), cap[0]);
+}
+
+// ---- Piezas: emoji, explicación sencilla y forma 3D reconocible ----
+const WH = [[1.35, 1], [1.35, -1], [-1.35, 1], [-1.35, -1]];
+const PARTS = {
+  'Aceite de motor y filtro': {e: '🛢️', why: 'Lubrica y enfría el motor por dentro. Con aceite viejo se desgasta mucho más rápido.', g() { cyl([1.45, .38, .27], .045, .13, 'z'); box([1.30, .22, 0], [.5, .1, .36]); }},
+  'Filtro de aire': {e: '💨', why: 'Deja pasar aire limpio al motor. Si está sucio, gasta más y rinde menos.', g() { box([1.72, .92, .5], [.3, .14, .22]); bar([1.72, .92, .5], [1.48, .9, .2], .04); }},
+  'Filtro de combustible': {e: '⛽', why: 'Retiene la suciedad de la gasolina antes de llegar a los inyectores.', g() { cyl([-.6, .26, .4], .05, .34, 'x'); }},
+  'Bujías': {e: '⚡', why: 'Encienden la mezcla en cada cilindro. Desgastadas: tirones y más consumo.', g() { [1.17, 1.29, 1.41, 1.53].forEach(x => cyl([x, .92, 0], .022, .14, 'y', GREY, 8)); }},
+  'Filtro de habitáculo': {e: '🌬️', why: 'Limpia el aire que respiras dentro del coche (polen, polvo).', g() { box([.74, .8, 0], [.12, .1, .5]); }},
+  'Correa de accesorios': {e: '➰', why: 'Mueve alternador, dirección y bomba de agua. Si se rompe, el coche se para.', g() { cyl([1.66, .4, 0], .075, .03, 'x'); cyl([1.66, .62, .22], .05, .03, 'x'); bar([1.66, .4, 0], [1.66, .62, .22], .008); bar([1.66, .4, 0], [1.66, .56, -.2], .008); }},
+  'Líquido de frenos': {e: '🛑', why: 'Absorbe humedad con el tiempo y frena peor. Se cambia por fecha, no por km.', g() { cyl([.92, .78, .3], .11, .12, 'x'); box([.88, .92, .25], [.07, .07, .1]); }},
+  'Refrigerante': {e: '🌡️', why: 'Es el líquido del radiador: evita que el motor se sobrecaliente y protege de la corrosión.', g() {
+    box([1.9, .52, .47], [.08, .46, .06]); box([1.9, .52, -.47], [.08, .46, .06]); box([1.92, .52, 0], [.03, .42, .86]);
+    for (let i = 0; i < 12; i++) box([1.94, .52, -.4 + i * .073], [.012, .4, .012]);
+    cyl([1.66, .94, -.36], .07, .12, 'y'); bar([1.66, .94, -.36], [1.9, .72, -.46], .012); }},
+  'Aceite de caja de cambios': {e: '⚙️', why: 'Lubrica los engranajes de la caja. Hace que las marchas entren suaves.', g() { cyl([.38, .38, 0], .1, .62, 'x', GREY, 12, .15); }},
+  'Pastillas de freno (revisión)': {e: '🔶', why: 'Es lo que roza para frenar. Mide el grosor: si queda poco, cámbialas ya. Revisa las 4 ruedas.', g() { WH.forEach(([x, s]) => box([x + .1, .42, s * .64], [.12, .1, .06])); }},
+  'Discos de freno (revisión)': {e: '💿', why: 'Disco sobre el que frenan las pastillas. Revisa que no estén rayados, azulados ni vibren al frenar.', g() { WH.forEach(([x, s]) => { cyl([x, .3, s * .655], .19, .02, 'z', GREY, 16); cyl([x, .3, s * .62], .06, .06, 'z'); }); }},
+  'Neumáticos: rotación y presión': {e: '🛞', k: 'wheel', why: 'Presión correcta = menos consumo y más agarre. Rotarlos alarga su vida.', g() { WH.forEach(([x, s]) => cyl([x, .3, s * .77], .3, .19, 'z', GREY, 18)); }},
+  'Junta de tapa de balancines': {e: '💧', why: 'Sella la tapa del motor. En el M43 es típico que pierda aceite: mira si hay humedad.', g() { box([1.35, .84, 0], [.52, .05, .36]); box([1.35, .815, 0], [.56, .02, .4]); }},
+  'Bomba de agua y termostato': {e: '🔄', why: 'Hacen circular el refrigerante y regulan la temperatura del motor.', g() { cyl([1.6, .56, -.2], .065, .09, 'x'); cyl([1.66, .56, -.2], .05, .03, 'x'); box([1.5, .76, -.28], [.1, .07, .08]); bar([1.5, .76, -.28], [1.9, .7, -.42], .012); }},
+  'Cadena de distribución (inspección)': {e: '⛓️', why: 'Tu motor lleva cadena, no correa. Si suena a cascabel en frío, revísala.', g() { box([1.61, .45, 0], [.05, .42, .36]); }},
+  'Batería': {e: '🔋', why: 'Dura unos 5 años. Si arranca perezoso en frío, está cansada. Ubicación orientativa: en algunos Compact va en el maletero.', g() { box([1.76, .8, -.56], [.24, .18, .17]); cyl([1.7, .91, -.56], .015, .03, 'y'); cyl([1.82, .91, -.56], .015, .03, 'y'); }},
+  'ITV / revisión técnica': {e: '📋', k: 'body', pin: [2.15, .31, 0], why: 'Inspección obligatoria. Llévala al día para no arriesgar multa.', g() { box([2.15, .31, 0], [.02, .12, .4]); box([-2.12, .52, 0], [.02, .12, .4]); }},
+  'Trapecios (brazos inferiores) y silentblocks': {e: '🦴', why: 'Son los brazos que unen la rueda al chasis. Si las gomas (silentblocks) se rajan, el coche va vago, golpea y gasta neumáticos.', g() { [1, -1].forEach(s => { bar([1.2, .22, s * .28], [1.35, .2, s * .6], .02); bar([1.55, .22, s * .3], [1.35, .2, s * .6], .02); cyl([1.2, .22, s * .28], .03, .07, 'z'); cyl([1.55, .22, s * .3], .03, .07, 'z'); }); }},
+  'Rótulas de dirección (terminales)': {e: '🎯', why: 'Unen la cremallera de la dirección con la rueda. Con holgura: volante impreciso, golpeteo y neumáticos desgastados a trozos.', g() { [1, -1].forEach(s => { bar([1.52, .34, s * .2], [1.46, .34, s * .66], .014); sph([1.46, .34, s * .66], .035); }); }},
+  'Rótulas de suspensión': {e: '⚪', why: 'Articulación que deja girar y subir/bajar la rueda. Con juego: ruidos en baches y dirección imprecisa. Desgaste habitual en los E36.', g() { [1, -1].forEach(s => { sph([1.35, .2, s * .62], .045); cyl([1.35, .26, s * .64], .025, .1, 'y'); }); }},
+  'Amortiguadores y muelles': {e: '🔩', why: 'Mantienen la rueda pegada al suelo. Si rebota, cabecea al frenar o hay aceite en el amortiguador, toca cambiarlos.', g() { [1, -1].forEach(s => { bar([1.35, .28, s * .66], [1.3, .92, s * .52], .022); cyl([1.32, .6, s * .6], .07, .34, 'y', GREY, 10); bar([-1.35, .3, s * .66], [-1.3, .8, s * .58], .022); cyl([-1.33, .55, s * .62], .06, .28, 'y', GREY, 10); }); }},
+  'Bieletas de barra estabilizadora': {e: '🔗', why: 'Varillas que reducen el balanceo en curva. Cuando se desgastan suenan a golpeteo en baches.', g() { bar([1.58, .2, -.46], [1.58, .2, .46], .02); [1, -1].forEach(s => bar([1.58, .2, s * .46], [1.5, .4, s * .55], .012)); }},
+  'Escape y silenciador': {e: '🔊', why: 'Saca los gases y reduce el ruido. Revisa óxido, agujeros, soportes sueltos y ruidos metálicos.', g() { bar([1.2, .34, -.2], [.6, .24, -.15], .03); bar([.6, .24, -.15], [-1, .22, -.15], .03); bar([-1, .22, -.15], [-1.6, .24, 0], .03); box([-1.75, .24, 0], [.5, .13, .28]); }},
+  'Soportes de motor y caja': {e: '🧰', why: 'Gomas que sujetan motor y caja al chasis. Si se rompen: vibraciones y golpes al acelerar o soltar.', g() { [1, -1].forEach(s => box([1.3, .34, s * .27], [.1, .06, .06])); }},
+  'Embrague': {e: '🦶', why: 'Une motor y caja al pisar el pedal. Si patina, huele a quemado o el pedal queda raro, está al final.', g() { cyl([.85, .4, 0], .19, .22, 'x'); }},
+  'Escobillas limpiaparabrisas': {e: '🌧️', k: 'body', why: 'Cambiarlas cada año asegura visibilidad con lluvia. Si dejan rayas o chirrían, toca ya.', g() { bar([.81, .94, -.6], [.81, .94, 0], .012, DARK); bar([.81, .94, .05], [.81, .94, .6], .012, DARK); }},
+  'Alineación de dirección': {e: '📐', why: 'Hace que el coche vaya recto y no gaste las ruedas de un lado. Se revisa tras cambiar rótulas o trapecios, o tras un golpe.'}
+};
+
+function buildAll() {
+  OUT = []; OPT = {k: 'body'};
+  const LB = [[2.08, .24], [2.12, .46], [1.98, .62], [1, .86], [.8, .9], [-1.98, .9], [-2.1, .74], [-2.1, .26]];
+  extrude(LB, -.8, .8, i => i === 7 ? null : [GREEN, 'body'], [GREEN, 'body']);
+  const GH = [[.86, .9], [.26, 1.3], [-1.14, 1.34], [-1.92, .96], [-2, .9]];
+  extrude(GH, -.68, .68, i => i === 4 ? null : i === 0 || i === 2 ? [GLASS, 'glass'] : [GREEN, 'body'], [GREEN, 'body']);
+  [-1, 1].forEach(s => {
+    OPT = {k: 'glass'};
+    add([[.66, .96], [.31, 1.23], [-.3, 1.255], [-.3, .96]].map(p => [p[0], p[1], s * .683]), GLASS);
+    add([[-.42, .96], [-.42, 1.265], [-1.12, 1.3], [-1.8, .97]].map(p => [p[0], p[1], s * .683]), GLASS);
+    OPT = {k: 'body'};
+    box([2.07, .53, s * .58], [.08, .1, .3], [228, 230, 218]); box([2.1, .5, s * .1], [.05, .09, .16], DARK);
+    box([-2.1, .66, s * .62], [.04, .12, .34], [190, 30, 34]); box([.6, .99, s * .87], [.1, .08, .14], GREEN);
+  });
+  box([2.08, .34, 0], [.14, .14, 1.62], DARK); box([-2.08, .34, 0], [.14, .16, 1.62], DARK);
+  WH.forEach(([x, s]) => {
+    OPT = {k: 'wheel'};
+    cyl([x, .31, s * .805], .335, .004, 'z', [8, 10, 10], 16); cyl([x, .3, s * .862], .2, .02, 'z', [54, 60, 68], 16); cyl([x, .3, s * .875], .05, .02, 'z', DARK, 10);
+    for (let i = 0; i < 5; i++) { const t = i * 1.2566 + .3; bar([x, .3, s * .876], [x + Math.cos(t) * .19, .3 + Math.sin(t) * .19, s * .876], .016, SILVER); }
+  });
+  OPT = {k: 'in'};
+  box([1.3, .45, 0], [.56, .34, .44], [70, 80, 96]); box([1.3, .68, 0], [.56, .12, .42], [70, 80, 96]);
+  bar([.1, .34, 0], [-1.45, .3, 0], .03, [70, 80, 96]); box([-1.55, .3, 0], [.24, .18, .28], [70, 80, 96]); box([-.95, .28, 0], [.7, .16, .7], [70, 80, 96]);
+  for (const [n, P] of Object.entries(PARTS)) {
+    if (!P.g) continue;
+    const s0 = OUT.length; OPT = {k: P.k || 'in', p: n}; P.g();
+    const fs = OUT.slice(s0);
+    if (fs.some(q => q.cz > .4) && fs.some(q => q.cz < -.4)) { const pos = fs.filter(q => q.cz > .15), fr = pos.filter(q => q.cx > 0); P.set = fr.length ? fr : pos; } else P.set = fs;
+    P.pin = P.pin || [0, 1, 2].map(i => P.set.reduce((a, q) => a + [q.cx, q.cy, q.cz][i], 0) / P.set.length);
+  }
+  return OUT;
+}
+
+// ---- Cámara, dibujo e interacción ----
+const VIEWS = {all: {th: .6, ph: .22, r: 7.6, tx: 0, ty: .6, tz: 0}, motor: {th: .5, ph: .55, r: 3.4, tx: 1.4, ty: .6, tz: 0}, wheels: {th: 1.3, ph: .12, r: 4.8, tx: .1, ty: .3, tz: 0}};
+const near = (to, cur) => cur + ((to - cur + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+function init3d() {
+  ALL = buildAll();
+  const cv = T.cv = document.createElement('canvas'); T.ctx = cv.getContext('2d');
+  cv.style.cssText = 'display:block;width:100%;height:300px;touch-action:pan-y';
+  T.c = {...VIEWS.all}; T.to = {...VIEWS.all}; T.auto = true; T.xray = false; T.lv = {}; T.pins = []; T.drawn = []; T.t = 0;
   let drag = false, lx = 0, sx = 0, sy = 0, moved = 0;
-  el.addEventListener('pointerdown', e => { drag = true; lx = sx = e.clientX; sy = e.clientY; moved = 0; T.auto = false; el.setPointerCapture(e.pointerId); });
-  el.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - lx; lx = e.clientX; moved += Math.abs(dx); T.to.th -= dx * .01; T.cur.th -= dx * .01; });
-  el.addEventListener('pointerup', e => { drag = false; if (moved < 6 && Math.abs(e.clientY - sy) < 6) tap3d(e); });
-  el.addEventListener('pointercancel', () => drag = false);
+  cv.addEventListener('pointerdown', e => { drag = true; lx = sx = e.clientX; sy = e.clientY; moved = 0; T.auto = false; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - lx; lx = e.clientX; moved += Math.abs(dx); T.to.th -= dx * .01; T.c.th -= dx * .01; });
+  cv.addEventListener('pointerup', e => { drag = false; if (moved < 6 && Math.abs(e.clientY - sy) < 6) tap3d(e); });
+  cv.addEventListener('pointercancel', () => drag = false);
   addEventListener('resize', resize3d);
   requestAnimationFrame(loop);
 }
 function resize3d() {
-  const h = document.querySelector('#stage'); if (!h || !T.r) return;
-  const w = h.clientWidth || 340; T.r.setSize(w, 300); T.cam.aspect = w / 300; T.cam.updateProjectionMatrix();
-}
-function loop(t) {
-  requestAnimationFrame(loop);
-  const h = document.querySelector('#stage'); if (T.dead || !T.r || !h || !h.contains(T.r.domElement)) return;
-  const c = T.cur, o = T.to; if (T.auto) { o.th += .004; c.th += .004; }
-  for (const k of ['th', 'ph', 'r', 'tx', 'ty', 'tz']) c[k] += (o[k] - c[k]) * .08;
-  T.cam.position.set(c.tx + c.r * Math.cos(c.ph) * Math.cos(c.th), c.ty + c.r * Math.sin(c.ph), c.tz + c.r * Math.cos(c.ph) * Math.sin(c.th));
-  T.cam.lookAt(c.tx, c.ty, c.tz);
-  T.meshes.forEach(m => {
-    const sel = m.userData.name === selected;
-    m.material.emissiveIntensity = sel ? .95 : m.userData.lv === 'over' ? .35 + .35 * Math.sin(t / 280) : .25;
-    m.scale.setScalar(sel ? 1.12 : 1);
-  });
-  try { T.r.render(T.sc, T.cam); } catch (e) { T.dead = true; h.innerHTML = '<div class="empty">⚠️ Error del 3D: ' + esc(e && e.message || e) + '</div>'; }
-}
-function paint3d() {
-  for (const it of S.items) {
-    const P = PARTS[it.name]; if (!P || !P.ms) continue;
-    const lv = status(it).lv;
-    P.ms.forEach(m => { m.material.color.setHex(COL[lv]); m.material.emissive.setHex(COL[lv]); m.userData.lv = lv; });
-  }
+  const h = document.querySelector('#stage'); if (!h || !T.cv) return;
+  const d = Math.min(window.devicePixelRatio || 1, 2); T.w = h.clientWidth || 340; T.h = 300;
+  T.cv.width = T.w * d; T.cv.height = T.h * d; T.ctx.setTransform(d, 0, 0, d, 0, 0);
 }
 function mount3d() {
   const host = document.querySelector('#stage'); if (!host) return;
-  if (typeof THREE === 'undefined') { host.innerHTML = '<div class="empty">No se pudo cargar el modelo 3D (necesita internet la primera vez). Usa la pestaña Piezas.</div>'; return; }
-  try { if (!T.r) init3d(); host.appendChild(T.r.domElement); resize3d(); paint3d(); }
-  catch (e) { T.r = null; host.innerHTML = '<div class="empty">⚠️ No se pudo iniciar el 3D en este navegador.<br><span class="mut">' + esc(e && e.message || e) + '</span><br>Puedes seguir usando «Qué hacer ahora» y la pestaña Piezas.</div>'; }
+  try {
+    if (!T.cv) init3d();
+    T.lv = {}; for (const n in PARTS) { const it = S.items.find(i => i.name === n); if (it) T.lv[n] = status(it).lv; }
+    host.appendChild(T.cv); resize3d();
+  } catch (e) { T.dead = true; host.innerHTML = '<div class="empty">⚠️ No se pudo dibujar el coche: ' + esc(e && e.message || e) + '</div>'; }
 }
-const near = (to, cur) => cur + ((to - cur + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-function setView(id) { if (!T.r) return; T.auto = false; const v = VIEWS[id]; T.to = {...v, th: near(v.th, T.cur.th)}; }
-function focusPart(name) {
-  const P = PARTS[name]; if (!T.r || !P || !P.ms) return;
-  const p = P.ms.reduce((a, m) => a.add(m.position), new THREE.Vector3()).multiplyScalar(1 / P.ms.length);
-  T.auto = false; T.to = {th: near(p.x > 1 ? .5 : 1.1, T.cur.th), ph: .55, r: 4.2, tx: p.x, ty: p.y, tz: p.z};
+function loop(t) {
+  requestAnimationFrame(loop);
+  const h = document.querySelector('#stage'); if (T.dead || !T.cv || !h || !h.contains(T.cv)) return;
+  T.t = t; const c = T.c, o = T.to; if (T.auto) { o.th += .004; c.th += .004; }
+  for (const k of ['th', 'ph', 'r', 'tx', 'ty', 'tz']) c[k] += (o[k] - c[k]) * .09;
+  try { draw(); } catch (e) { T.dead = true; h.innerHTML = '<div class="empty">⚠️ Error del 3D: ' + esc(e && e.message || e) + '</div>'; }
 }
+function draw() {
+  const c = T.ctx, W = T.w, H = T.h, k = T.c, cy = Math.cos(k.th), sy = Math.sin(k.th), cp = Math.cos(k.ph), sp = Math.sin(k.ph), f = W * 1.5;
+  const rv = (x, y, z) => { const a = x * cy - z * sy, b = x * sy + z * cy; return [a, y * cp - b * sp, y * sp + b * cp]; };
+  const pr = p => { const v = rv(p[0] - k.tx, p[1] - k.ty, p[2] - k.tz), d = k.r - v[2]; return d < .3 ? null : [W / 2 + f * v[0] / d, H / 2 - f * v[1] / d, v[2]]; };
+  c.clearRect(0, 0, W, H); c.globalAlpha = 1; c.lineWidth = 1; c.strokeStyle = 'rgba(120,140,175,.2)';
+  for (let i = -4; i <= 4; i++) for (const [a, b] of [[[i * .7, 0, -3], [i * .7, 0, 3]], [[-3, 0, i * .7], [3, 0, i * .7]]]) { const p = pr(a), q = pr(b); if (p && q) { c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke(); } }
+  const sh = [[-2.3, 0, -1], [2.3, 0, -1], [2.3, 0, 1], [-2.3, 0, 1]].map(pr);
+  if (sh.every(Boolean)) { c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); sh.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.fill(); }
+  const L = [], Ld = V.norm([-.35, .75, .6]);
+  for (const q of ALL) {
+    if (!T.xray && q.k === 'in') continue;
+    const pts = []; let z = 0, ok = true;
+    for (const v of q.v) { const p = pr(v); if (!p) { ok = false; break; } pts.push(p); z += p[2]; }
+    if (!ok) continue;
+    z /= pts.length;
+    if (q.k === 'wheel' && Math.abs(q.cz) > .3) z += Math.sign(q.cz) * cy * cp > 0 ? 1.2 : -1.2;
+    L.push({q, pts, z});
+  }
+  L.sort((a, b) => a.z - b.z);
+  T.drawn = [];
+  for (const {q, pts} of L) {
+    const lv = q.p && T.lv[q.p], sel = q.p && q.p === selected, nv = rv(q.n[0], q.n[1], q.n[2]), d = Math.abs(nv[0] * Ld[0] + nv[1] * Ld[1] + nv[2] * Ld[2]);
+    let col = q.c, al = 1;
+    if (T.xray) {
+      if (q.k === 'body') al = .1; else if (q.k === 'glass') al = .07; else if (q.k === 'wheel') al = .4;
+      if (lv && q.k !== 'body') col = COL[lv]; else if (q.k === 'in') al = .6;
+      if (q.p) T.drawn.push({pts, p: q.p});
+    } else if (q.k === 'glass') al = .92; else if (q.p && q.k === 'wheel') col = [26, 28, 32];
+    let s = .32 + .8 * d; if (lv === 'over' && T.xray && q.k !== 'wheel') s *= 1 + .18 * Math.sin(T.t / 260); if (sel) s += .3;
+    const sp2 = q.k === 'body' && !T.xray ? 36 * Math.pow(d, 4) : 0, rgb = col.map(x => Math.min(255, x * s + sp2) | 0).join(',');
+    c.globalAlpha = al; c.fillStyle = c.strokeStyle = 'rgb(' + rgb + ')';
+    c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.fill();
+    if (q.k === 'in' && T.xray) { c.strokeStyle = sel ? '#fff' : 'rgba(0,0,0,.4)'; c.lineWidth = sel ? 2 : .7; } else c.lineWidth = .8;
+    c.stroke();
+  }
+  c.globalAlpha = 1; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '13px system-ui'; T.pins = [];
+  for (const n in PARTS) {
+    const P = PARTS[n], lv = T.lv[n]; if (!lv || !P.pin) continue;
+    if (!(n === selected || (!T.xray && (lv === 'over' || lv === 'soon')))) continue;
+    const p = pr(P.pin); if (!p) continue;
+    const r = (n === selected ? 15 : 12) * (lv === 'over' ? 1 + .12 * Math.sin(T.t / 250) : 1);
+    c.beginPath(); c.arc(p[0], p[1], r, 0, 6.2832); c.fillStyle = 'rgb(' + COL[lv] + ')'; c.fill(); c.lineWidth = 2; c.strokeStyle = '#fff'; c.stroke();
+    c.fillStyle = '#fff'; c.fillText(P.e, p[0], p[1] + 1); T.pins.push({n, x: p[0], y: p[1]});
+  }
+}
+const inPoly = (x, y, P) => { let r = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) r = !r; return r; };
 function tap3d(e) {
-  const b = T.r.domElement.getBoundingClientRect(), rc = new THREE.Raycaster();
-  rc.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), T.cam);
-  const hit = rc.intersectObjects(T.meshes)[0]; if (!hit) return;
-  selected = hit.object.userData.name; focusPart(selected);
-  document.querySelector('#pinfo').innerHTML = partInfoHtml(selected);
+  const b = T.cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+  const hit = T.pins.map(p => [Math.hypot(p.x - x, p.y - y), p.n]).filter(a => a[0] < 22).sort((a, b) => a[0] - b[0])[0];
+  let name = hit && hit[1];
+  if (!name && T.xray) for (let i = T.drawn.length - 1; i >= 0; i--) if (inPoly(x, y, T.drawn[i].pts)) { name = T.drawn[i].p; break; }
+  if (name) { selected = name; focusPart(name); const pi = document.querySelector('#pinfo'); if (pi) pi.innerHTML = partInfoHtml(name); }
+}
+function setView(id) {
+  if (!T.cv) return; T.auto = false;
+  if (id === 'xray') { T.xray = !T.xray; return; }
+  T.xray = id !== 'all'; T.to = {...VIEWS[id], th: near(VIEWS[id].th, T.c.th)};
+}
+function focusPart(name) {
+  const P = PARTS[name]; if (!T.cv || !P || !P.pin) return;
+  T.auto = false; T.xray = true; T.to = {th: near(P.pin[0] > 1 ? .5 : 1.1, T.c.th), ph: .5, r: 3.2, tx: P.pin[0], ty: P.pin[1], tz: P.pin[2] * .6};
 }
 function partInfoHtml(name) {
   const it = S.items.find(i => i.name === name);
-  return it ? itemCard({i: it, s: status(it)}) : '<div class="empty">👆 Toca una pieza coloreada del coche para ver qué es y cuándo toca.</div>';
+  return it ? itemCard({i: it, s: status(it)}) : '<div class="empty">👆 Pulsa «Por dentro» y toca una pieza del coche para ver qué es y cuándo toca.</div>';
 }
 function pickItem(id) {
   const it = S.items.find(i => i.id === id); if (!it) return;
@@ -149,18 +251,28 @@ const DEFAULTS = [
   ['Bomba de agua y termostato', 100000, 60, ''],
   ['Cadena de distribución (inspección)', 100000, null, 'El M43 lleva cadena, no correa. Atento a ruidos en frío.'],
   ['Batería', null, 60, ''],
-  ['ITV / revisión técnica', null, 12, '']
+  ['ITV / revisión técnica', null, 12, ''],
+  ['Trapecios (brazos inferiores) y silentblocks', 40000, 24, 'Busca holguras y gomas agrietadas.'],
+  ['Rótulas de dirección (terminales)', 40000, 24, 'Con el coche levantado, mueve la rueda a mano: no debe haber juego.'],
+  ['Rótulas de suspensión', 40000, 24, ''],
+  ['Amortiguadores y muelles', 80000, 60, 'Mira si hay aceite en el amortiguador.'],
+  ['Bieletas de barra estabilizadora', 60000, 36, ''],
+  ['Escape y silenciador', 60000, 24, ''],
+  ['Soportes de motor y caja', 80000, 48, ''],
+  ['Embrague', 100000, null, 'Revisión: solo cámbialo si patina o falla.'],
+  ['Escobillas limpiaparabrisas', null, 12, ''],
+  ['Alineación de dirección', 20000, 12, 'Hazla tras cambiar rótulas o trapecios.']
 ];
 
 function fresh() {
   return {
     car: {name: 'BMW 316i E36 (1997)', km: 0},
     items: DEFAULTS.map(d => ({id: uid(), name: d[0], km: d[1], months: d[2], note: d[3], lastKm: null, lastDate: null})),
-    history: [], todos: [], notified: ''
+    history: [], todos: [], notified: '', ver: 2
   };
 }
 function load() {
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.items && s.car) return s; } catch (e) {}
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.items && s.car) { if ((s.ver || 1) < 2) { DEFAULTS.forEach(d => { if (!s.items.some(i => i.name === d[0])) s.items.push({id: uid(), name: d[0], km: d[1], months: d[2], note: d[3], lastKm: null, lastDate: null}); }); s.ver = 2; } return s; } } catch (e) {}
   return fresh();
 }
 let S = load();
@@ -228,15 +340,15 @@ function home() {
   if (!S.car.km) { msg = '👉 Primero: toca el contador de arriba y pon los km de tu coche'; cls = 'w'; }
   else if (over) msg = `🔴 ${over} ${over > 1 ? 'cosas necesitan' : 'cosa necesita'} atención ya`;
   else if (soon) { msg = `🟡 ${soon} para pronto`; cls = 'w'; }
-  else if (unk) { msg = `⚪ ${unk} piezas sin registrar: toca una en el coche y márcala`; cls = 'w'; }
+  else if (unk) { msg = `⚪ ${unk} piezas sin registrar: pulsa 🔍 Por dentro, toca una y márcala`; cls = 'w'; }
   else { msg = '🟢 Todo al día con tu E36'; cls = 'g'; }
   if (!selected || !S.items.find(i => i.name === selected)) selected = all[0] ? all[0].i.name : null;
-  const guide = S.guide ? '' : `<div class="card guide"><b>Así funciona</b><ol><li>🔢 Toca el contador de arriba y pon tus km.</li><li>👆 Toca una pieza del coche: verás qué es y cuándo toca.</li><li>✅ Pulsa «Marcar hecho» al cambiarla. El color se actualiza solo.</li></ol><button class="btn sm" data-act="hideguide">Entendido</button></div>`;
+  const guide = S.guide ? '' : `<div class="card guide"><b>Así funciona</b><ol><li>🔢 Toca el contador de arriba y pon tus km.</li><li>🔍 Pulsa «Por dentro» y toca una pieza: verás qué es, cómo es y cuándo toca.</li><li>✅ Pulsa «Marcar hecho» al cambiarla. El color se actualiza solo.</li></ol><button class="btn sm" data-act="hideguide">Entendido</button></div>`;
   const rows = all.filter(x => x.s.rank < 2).slice(0, 4).map(x => `<button class="card ${x.s.lv} prio" data-act="pick" data-id="${x.i.id}"><span>${(PARTS[x.i.name] || {}).e || '🔧'} <b>${esc(x.i.name)}</b><br><span class="mut">${esc(x.s.det)}</span></span><span class="badge">${x.s.txt}</span></button>`).join('');
   const open = S.todos.filter(t => !t.done).length;
   return `<div class="alert ${cls}"><b>${msg}</b></div>${guide}
-  <div class="stage"><div id="stage"></div><div class="hint">↔ Desliza para girar</div>
-  <div class="views"><button data-act="view" data-id="all">🚗 Coche</button><button data-act="view" data-id="motor">🔩 Motor</button><button data-act="view" data-id="wheels">🛞 Ruedas</button></div></div>
+  <div class="stage"><div id="stage"></div><div class="hint">↔ Gira con el dedo</div>
+  <div class="views"><button data-act="view" data-id="all">🚗 Exterior</button><button data-act="view" data-id="xray">🔍 Por dentro</button><button data-act="view" data-id="motor">🔩 Motor</button><button data-act="view" data-id="wheels">🛞 Ruedas</button></div></div>
   <div class="legend"><span><i style="background:#e5483f"></i>Vencido</span><span><i style="background:#f0b429"></i>Pronto</span><span><i style="background:#4cc38a"></i>Al día</span><span><i style="background:#6b7a99"></i>Sin registrar</span></div>
   <div id="pinfo">${partInfoHtml(selected)}</div>
   ${rows ? '<h3>Qué hacer ahora</h3>' + rows : ''}
