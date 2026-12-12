@@ -65,7 +65,7 @@ function resize3d() {
 }
 function loop(t) {
   requestAnimationFrame(loop);
-  const h = document.querySelector('#stage'); if (!h || !h.contains(T.r.domElement)) return;
+  const h = document.querySelector('#stage'); if (T.dead || !T.r || !h || !h.contains(T.r.domElement)) return;
   const c = T.cur, o = T.to; if (T.auto) { o.th += .004; c.th += .004; }
   for (const k of ['th', 'ph', 'r', 'tx', 'ty', 'tz']) c[k] += (o[k] - c[k]) * .08;
   T.cam.position.set(c.tx + c.r * Math.cos(c.ph) * Math.cos(c.th), c.ty + c.r * Math.sin(c.ph), c.tz + c.r * Math.cos(c.ph) * Math.sin(c.th));
@@ -75,7 +75,7 @@ function loop(t) {
     m.material.emissiveIntensity = sel ? .95 : m.userData.lv === 'over' ? .35 + .35 * Math.sin(t / 280) : .25;
     m.scale.setScalar(sel ? 1.12 : 1);
   });
-  T.r.render(T.sc, T.cam);
+  try { T.r.render(T.sc, T.cam); } catch (e) { T.dead = true; h.innerHTML = '<div class="empty">⚠️ Error del 3D: ' + esc(e && e.message || e) + '</div>'; }
 }
 function paint3d() {
   for (const it of S.items) {
@@ -87,8 +87,8 @@ function paint3d() {
 function mount3d() {
   const host = document.querySelector('#stage'); if (!host) return;
   if (typeof THREE === 'undefined') { host.innerHTML = '<div class="empty">No se pudo cargar el modelo 3D (necesita internet la primera vez). Usa la pestaña Piezas.</div>'; return; }
-  if (!T.r) init3d();
-  host.appendChild(T.r.domElement); resize3d(); paint3d();
+  try { if (!T.r) init3d(); host.appendChild(T.r.domElement); resize3d(); paint3d(); }
+  catch (e) { T.r = null; host.innerHTML = '<div class="empty">⚠️ No se pudo iniciar el 3D en este navegador.<br><span class="mut">' + esc(e && e.message || e) + '</span><br>Puedes seguir usando «Qué hacer ahora» y la pestaña Piezas.</div>'; }
 }
 const near = (to, cur) => cur + ((to - cur + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
 function setView(id) { if (!T.r) return; T.auto = false; const v = VIEWS[id]; T.to = {...v, th: near(v.th, T.cur.th)}; }
