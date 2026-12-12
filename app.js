@@ -1,4 +1,14 @@
 'use strict';
+// Si falta car3d.js o chat.js en el repositorio, la app sigue funcionando y avisa.
+if (typeof PARTS === 'undefined') globalThis.PARTS = {};
+if (typeof selected === 'undefined') globalThis.selected = null;
+if (typeof partInfoHtml === 'undefined') globalThis.partInfoHtml = () => '<div class="empty">⚠️ Falta subir car3d.js al repositorio.</div>';
+if (typeof mount3d === 'undefined') globalThis.mount3d = () => { const h = document.querySelector('#stage'); if (h) h.innerHTML = '<div class="empty">⚠️ Falta car3d.js: sin él no se ve el coche 3D.</div>'; };
+if (typeof setView === 'undefined') globalThis.setView = () => {};
+if (typeof pickItem === 'undefined') globalThis.pickItem = () => {};
+if (typeof chatActions === 'undefined') globalThis.chatActions = {};
+if (typeof chatView === 'undefined') globalThis.chatView = () => '<div class="empty">⚠️ Falta subir chat.js al repositorio.</div>';
+if (typeof drawChat === 'undefined') globalThis.drawChat = () => {};
 const KEY = 'garaje-e36-v1';
 const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2, 10);
