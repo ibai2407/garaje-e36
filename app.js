@@ -296,4 +296,4 @@ function notify() {
 }
 
 render();
-notify();
+notify(); 
